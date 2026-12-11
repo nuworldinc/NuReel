@@ -18,8 +18,10 @@
 */
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_dsp/juce_dsp.h>
 #include "../Source/PluginProcessor.h"
+#include "../Source/PluginEditor.h"
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -169,6 +171,74 @@ namespace
     {
         return juce::String (juce::Decibels::gainToDecibels (juce::jmax (lin, 1.0e-9), -120.0), 1) + " dBFS";
     }
+
+    bool interceptsClicks (juce::Component* c)
+    {
+        bool self = false, children = false;
+        c->getInterceptsMouseClicks (self, children);
+        return self;
+    }
+
+    juce::TextButton* findButton (juce::Component* root, const juce::String& id)
+    {
+        for (auto* child : root->getChildren())
+        {
+            if (child->getComponentID() == id)
+                if (auto* b = dynamic_cast<juce::TextButton*> (child)) return b;
+            if (auto* found = findButton (child, id)) return found;
+        }
+        return nullptr;
+    }
+
+    // Drives the standalone-transport scenario inside ONE dispatch loop
+    // (this JUCE build cannot restart runDispatchLoop after a stop, so the
+    // whole click sequence is staged on a timer, like NuReelShot does).
+    struct StandaloneDriver : juce::Timer
+    {
+        StandaloneDriver (NuReelProcessor& p, NuReelEditor& e,
+                          juce::TextButton* play, juce::TextButton* stop)
+            : proc (p), ed (e), playBtn (play), stopBtn (stop) {}
+
+        NuReelProcessor& proc;
+        NuReelEditor& ed;
+        juce::TextButton* playBtn;
+        juce::TextButton* stopBtn;
+        juce::int64 t0 = juce::Time::currentTimeMillis();
+        int stage = 0;
+        float angleRest = 0.0f, anglePlaying = 0.0f, angleStop1 = 0.0f, angleStop2 = 0.0f;
+        bool playingAfterPlay = false, stoppedAfterStop = false;
+
+        void timerCallback() override
+        {
+            const auto el = juce::Time::currentTimeMillis() - t0;
+            if (stage == 0 && el >= 250)
+            {
+                stage = 1;
+                angleRest = ed.getReelAngleForTest();
+                playBtn->triggerClick();
+            }
+            else if (stage == 1 && el >= 1200)
+            {
+                stage = 2;
+                playingAfterPlay = proc.isTransportPlaying() && proc.getStandalonePlaying();
+                anglePlaying = ed.getReelAngleForTest();
+                stopBtn->triggerClick();
+            }
+            else if (stage == 2 && el >= 1600)
+            {
+                stage = 3;
+                stoppedAfterStop = ! proc.isTransportPlaying() && ! proc.getStandalonePlaying();
+                angleStop1 = ed.getReelAngleForTest();
+            }
+            else if (stage == 3 && el >= 2100)
+            {
+                stage = 4;
+                angleStop2 = ed.getReelAngleForTest();
+                stopTimer();
+                if (auto* mm = juce::MessageManager::getInstance()) mm->stopDispatchLoop();
+            }
+        }
+    };
 }
 
 int main()
@@ -339,6 +409,81 @@ int main()
         }
         check (ok, "8. Stability soak: max drive/wow/hiss, silence + full-scale noise 5 s — finite & bounded",
                worst);
+    }
+
+    // 9. Standalone internal transport (v1.0.1 fix) --------------------------------
+    {
+        auto p = makeProc();
+        p->setStandaloneForTest (true);
+        const bool startsStopped = ! p->isTransportPlaying() && ! p->getStandalonePlaying();
+
+        std::unique_ptr<juce::AudioProcessorEditor> edBase (p->createEditor());
+        auto* ed = static_cast<NuReelEditor*> (edBase.get());
+        ed->setSize (1024, 660);
+
+        auto* playBtn = findButton (ed, "play");
+        auto* stopBtn = findButton (ed, "stop");
+        auto* rewBtn  = findButton (ed, "rew");
+        const bool buttonsOk = playBtn != nullptr && stopBtn != nullptr && rewBtn != nullptr;
+        const bool clicksOk = buttonsOk && ed->isStandaloneModeForTest()
+            && interceptsClicks (playBtn) && interceptsClicks (stopBtn)
+            && ! interceptsClicks (rewBtn);
+        check (startsStopped && clicksOk,
+               "9a. Standalone: starts stopped; PLAY/STOP take clicks, REW stays display-only");
+
+        StandaloneDriver driver { *p, *ed, playBtn, stopBtn };
+        driver.startTimer (25);
+        if (auto* mm = juce::MessageManager::getInstance()) mm->runDispatchLoop();
+
+        check (driver.playingAfterPlay && driver.anglePlaying > driver.angleRest + 0.5f,
+               "9b. Standalone PLAY: internal transport runs and the reels advance",
+               "angle rest " + juce::String (driver.angleRest, 3)
+                   + " rad -> playing " + juce::String (driver.anglePlaying, 3) + " rad");
+        check (driver.stoppedAfterStop && driver.angleStop2 == driver.angleStop1,
+               "9d. Standalone STOP: transport halts and the reels freeze",
+               "angle after stop " + juce::String (driver.angleStop1, 3)
+                   + " rad, 0.5 s later " + juce::String (driver.angleStop2, 3) + " rad");
+
+        // Counter clock: advances off processBlock only while standalone-playing.
+        p->setStandalonePlaying (true);
+        {
+            juce::AudioBuffer<float> buf (2, 512);
+            juce::MidiBuffer midi;
+            for (int i = 0; i < 94; ++i) { buf.clear(); p->processBlock (buf, midi); }
+        }
+        const double secsPlaying = p->getTransportSeconds();
+        p->setStandalonePlaying (false);
+        {
+            juce::AudioBuffer<float> buf (2, 512);
+            juce::MidiBuffer midi;
+            for (int i = 0; i < 94; ++i) { buf.clear(); p->processBlock (buf, midi); }
+        }
+        check (secsPlaying > 0.9 && p->getTransportSeconds() == secsPlaying,
+               "9c. Standalone: counter advances with the audio clock while playing, frozen while stopped",
+               "counter after 1 s of blocks " + juce::String (secsPlaying, 3) + " s");
+    }
+
+    // 10. Host-path regression: no standalone flag -> v1.0.0 behaviour --------------
+    {
+        auto p = makeProc();
+        bool hostStopped = ! p->isTransportPlaying();
+        p->setStandalonePlaying (true); // must be ignored outside the standalone
+        {
+            juce::AudioBuffer<float> buf (2, 512);
+            juce::MidiBuffer midi;
+            buf.clear();
+            p->processBlock (buf, midi);
+        }
+        bool flagIgnored = ! p->isTransportPlaying() && p->getTransportSeconds() == 0.0;
+
+        std::unique_ptr<juce::AudioProcessorEditor> edBase (p->createEditor());
+        auto* ed = static_cast<NuReelEditor*> (edBase.get());
+        ed->setSize (1024, 660);
+        auto* playBtn = findButton (ed, "play");
+        const bool displayOnly = playBtn != nullptr && ! ed->isStandaloneModeForTest()
+            && ! interceptsClicks (playBtn);
+        check (hostStopped && flagIgnored && displayOnly,
+               "10. Host path unchanged: transport follows the (absent) host only, PLAY stays display-only");
     }
 
     std::printf ("%s (%d failures)\n", failures == 0 ? "ALL PASS" : "FAILURES PRESENT", failures);
