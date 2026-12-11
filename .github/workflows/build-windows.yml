@@ -1,26 +1,25 @@
-name: Build NuReel for Windows
+name: Build Windows
 
 on:
-  workflow_dispatch:
   push:
+  workflow_dispatch:
 
 jobs:
-  build-windows:
+  build:
     runs-on: windows-2022
     steps:
-      - name: Check out the project
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Get JUCE 8.0.4 (the project expects it beside the NuReel folder)
+      - name: Clone JUCE 8.0.4 beside the project
         shell: pwsh
         run: git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
 
-      - name: Build NuReel (VST3 + Standalone, Release)
+      - name: Build NuReel
         shell: pwsh
         working-directory: NuReel
         run: ./build-windows.ps1
 
-      - name: Upload the Windows build
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: NuReel-Windows
