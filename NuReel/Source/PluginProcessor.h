@@ -6,14 +6,18 @@
 
 //==============================================================================
 /**
-    NuReel v1.0.0 — 2-inch reel-to-reel tape character for vocals.
+    NuReel v1.0.1 — 2-inch reel-to-reel tape character for vocals.
     "NuReel by Nu Legacy", NuWorld Inc.
 
     Tape saturation is the point: DRIVE fattens/thickens the vocal
     (harmonic saturation + low-end head bump + gentle soft-clip glue).
     HISS is a real rotary-knob parameter (Sonny's acceptance condition,
-    Dec 9 2026). The transport row is a STATE DISPLAY following the host
-    transport via AudioPlayHead — it never drives the DAW.
+    Dec 9 2026). In a host, the transport row is a STATE DISPLAY following
+    the host transport via AudioPlayHead — it never drives the DAW.
+    In the standalone there is no host transport, so PLAY/STOP are real
+    controls driving an internal transport flag instead (v1.0.1 fix:
+    previously the standalone's PLAY could never engage, so the reels
+    never turned outside a DAW).
 */
 class NuReelProcessor : public juce::AudioProcessor
 {
@@ -62,20 +66,41 @@ public:
     float getPeak (int ch) const { return peakLevels[(size_t) juce::jlimit (0, 1, ch)].load(); }
     bool isBypassed() const { return bypassParam != nullptr && *bypassParam > 0.5f; }
 
-    // Transport state display (host-reported via AudioPlayHead; in the
-    // standalone, "playing" = the audio device is running blocks through us).
+    // Transport state. In a host this is host-reported via AudioPlayHead.
+    // In the standalone there is no host, so it follows the internal
+    // transport flag the editor's PLAY/STOP buttons drive.
     bool isTransportPlaying() const
     {
         const int o = transportOverride.load();
-        return o >= 0 ? (o == 1) : transportPlaying.load();
+        if (o >= 0) return o == 1;
+        if (isStandalone()) return standalonePlaying.load();
+        return transportPlaying.load();
     }
     bool isTransportRecording() const { return transportRecording.load(); }
     double getTransportSeconds() const { return transportSeconds.load(); }
+
+    // True when running as the standalone app (no host transport exists),
+    // or when the bench forces standalone mode via setStandaloneForTest().
+    bool isStandalone() const
+    {
+        return wrapperType == wrapperType_Standalone || standaloneForTest.load();
+    }
+
+    // Standalone internal transport: the editor's PLAY/STOP buttons call
+    // this. No effect on the audio path — the tape engine processes audio
+    // exactly as it does in a stopped host; this flag only drives the
+    // transport display, the counter and the reel animation.
+    void setStandalonePlaying (bool b) { standalonePlaying.store (b); }
+    bool getStandalonePlaying() const { return standalonePlaying.load(); }
 
     // Test hook for the editor-snapshot harness: -1 = follow real state,
     // 0 = forced stopped, 1 = forced playing.
     void setTransportOverride (int v) { transportOverride.store (v); }
     int getTransportOverride() const { return transportOverride.load(); }
+
+    // Test hook: make this instance behave as the standalone wrapper so
+    // the bench can exercise the internal transport headless.
+    void setStandaloneForTest (bool b) { standaloneForTest.store (b); }
 
 private:
     void refreshEngineSettings (bool force);
@@ -87,6 +112,8 @@ private:
     bool haveLastSettings = false;
     std::array<std::atomic<float>, 2> peakLevels { 0.0f, 0.0f };
     std::atomic<bool> transportPlaying { false };
+    std::atomic<bool> standalonePlaying { false };
+    std::atomic<bool> standaloneForTest { false };
     std::atomic<bool> transportRecording { false };
     std::atomic<double> transportSeconds { 0.0 };
     std::atomic<int> transportOverride { -1 };

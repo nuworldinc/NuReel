@@ -128,6 +128,25 @@ void NuReelProcessor::updateTransportState (int numSamples)
         return;
     }
 
+    // Standalone: there is no host transport to follow (the standalone
+    // wrapper's playhead never reports playing, which is why v1.0.0's
+    // PLAY stayed dead there). The editor's PLAY/STOP buttons drive the
+    // internal transport flag; while it is on, the counter accumulates
+    // from the audio clock exactly as it does for a playing host with no
+    // reported position, so reels + counter behave the same.
+    if (isStandalone())
+    {
+        const bool sp = standalonePlaying.load();
+        transportPlaying.store (sp);
+        transportRecording.store (false);
+        if (sp)
+        {
+            accumulatedSeconds += numSamples / currentSampleRate;
+            transportSeconds.store (accumulatedSeconds);
+        }
+        return;
+    }
+
     bool playing = false, recording = false;
     double seconds = -1.0;
 
@@ -140,12 +159,6 @@ void NuReelProcessor::updateTransportState (int numSamples)
             if (auto t = pos->getTimeInSeconds()) seconds = *t;
         }
     }
-
-    // Standalone: there is no host transport; the app plays audio whenever
-    // its device is running blocks through the plugin, so a flowing
-    // processBlock IS the playing state.
-    if (getPlayHead() == nullptr && wrapperType == wrapperType_Standalone)
-        playing = true;
 
     transportPlaying.store (playing);
     transportRecording.store (recording);

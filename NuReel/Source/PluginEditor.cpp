@@ -214,9 +214,16 @@ NuReelEditor::NuReelEditor (NuReelProcessor& p) : AudioProcessorEditor (&p), pro
     addAndMakeVisible (bypassButton);
     bypassAtt = std::make_unique<ButtonAttachment> (processor.parameters, "bypass", bypassButton);
 
-    // Transport row — STATE DISPLAY ONLY. These buttons never take clicks
-    // and never drive the DAW; the timer lights them from the host
-    // transport state the processor reads via AudioPlayHead.
+    // Transport row. In a host this is a STATE DISPLAY ONLY: the buttons
+    // never take clicks and never drive the DAW; the timer lights them
+    // from the host transport state the processor reads via AudioPlayHead.
+    // In the standalone there is no host transport, so PLAY and STOP
+    // become real controls driving the processor's internal transport
+    // (the timer then lights them from that state, same as a host).
+    // REW / REC / F.FWD stay display-only in both cases — REW/F.FWD lamps
+    // never light in v1 (hosts don't report scrub) and REC follows the
+    // host's record-armed flag, which the standalone does not have.
+    standaloneMode = processor.isStandalone();
     static const char* tNames[5] = { "REW", "PLAY", "STOP", "REC", "F.FWD" };
     static const char* tIds[5]   = { "rew", "play", "stop", "rec", "ffwd" };
     for (int i = 0; i < 5; ++i)
@@ -224,7 +231,9 @@ NuReelEditor::NuReelEditor (NuReelProcessor& p) : AudioProcessorEditor (&p), pro
         transportButtons[i].setButtonText (tNames[i]);
         transportButtons[i].setComponentID (tIds[i]);
         transportButtons[i].setClickingTogglesState (true);
-        transportButtons[i].setInterceptsMouseClicks (false, false);
+        const bool isStandaloneTransportControl = standaloneMode && (i == 1 || i == 2);
+        if (! isStandaloneTransportControl)
+            transportButtons[i].setInterceptsMouseClicks (false, false);
         transportButtons[i].setColour (juce::TextButton::buttonColourId, panel);
         transportButtons[i].setColour (juce::TextButton::buttonOnColourId, gold);
         transportButtons[i].setColour (juce::TextButton::textColourOffId, ink);
@@ -236,6 +245,15 @@ NuReelEditor::NuReelEditor (NuReelProcessor& p) : AudioProcessorEditor (&p), pro
         }
         transportButtons[i].setLookAndFeel (&nureelLnf());
         addAndMakeVisible (transportButtons[i]);
+    }
+    if (standaloneMode)
+    {
+        // Standalone internal transport: PLAY starts the internal clock,
+        // STOP halts it. The timer below reads the same processor state
+        // either way, so the lamps, counter and reel animation follow
+        // these clicks exactly as they follow a host's transport.
+        transportButtons[1].onClick = [this] { processor.setStandalonePlaying (true); };
+        transportButtons[2].onClick = [this] { processor.setStandalonePlaying (false); };
     }
     counterLabel.setText ("00:00", juce::dontSendNotification);
     counterLabel.setFont (juce::Font (juce::Font::getDefaultMonospacedFontName(), 22.0f, juce::Font::bold));
@@ -360,8 +378,10 @@ void NuReelEditor::timerCallback()
         reelAngleR += (float) (ips / ((double) packRhoR * flangeIn) * (double) dt);
     }
 
-    // Transport display follows the host (PLAY while playing, STOP while
-    // stopped, REC only when the host reports record-armed).
+    // Transport display follows the effective transport state (the host's
+    // in a DAW; the internal standalone transport in the standalone app):
+    // PLAY while playing, STOP while stopped, REC only when the host
+    // reports record-armed.
     transportButtons[1].setToggleState (hostPlaying, juce::dontSendNotification);
     transportButtons[2].setToggleState (! hostPlaying, juce::dontSendNotification);
     transportButtons[3].setToggleState (processor.isTransportRecording(), juce::dontSendNotification);
@@ -559,7 +579,7 @@ void NuReelEditor::drawStripPanel (juce::Graphics& g)
                 16, 622, 300, 16, juce::Justification::centredLeft);
     g.drawText ("NuMic > NuVox > NuReel > NuShine",
                 362, 622, 300, 16, juce::Justification::centred);
-    g.drawText ("NuReel v1.0.0" + bullet + "by Nu Legacy",
+    g.drawText ("NuReel v1.0.1" + bullet + "by Nu Legacy",
                 708, 622, 300, 16, juce::Justification::centredRight);
     g.setFont (juce::Font (8.5f, juce::Font::bold));
     g.drawText ("LEVEL MATCHED", 700, 603, 128, 10, juce::Justification::centred);

@@ -9,14 +9,16 @@
     rebuilds the bottom control strip as working controls — DRIVE, TONE,
     WOW/FLUTTER, HISS (a real rotary knob, same size/style as the other
     strip knobs), SPEED, OUTPUT, TAPE CHARACTER and TEXTURE selectors,
-    live VU + L/R meters. The reels genuinely rotate while the host
-    transport plays and halt when it stops: each reel is drawn from layers
+    live VU + L/R meters. The reels genuinely rotate while the transport
+    plays and halt when it stops: each reel is drawn from layers
     extracted from the v4 art itself (tape pack beneath, flange with its
     cutout windows punched through, static gold hub on top), rotated in
     disc space at physically modelled rates — the supply and take-up packs
     trade tape, so their radii and speeds change in opposite directions.
-    The transport row is a state display only — its buttons take no mouse
-    clicks and never drive the DAW.
+    In a host the transport row is a state display only — its buttons take
+    no mouse clicks and never drive the DAW. In the standalone (no host
+    transport exists), PLAY and STOP are real controls driving the
+    processor's internal transport; REW/REC/F.FWD stay display-only.
 */
 class NuReelEditor : public juce::AudioProcessorEditor,
                      private juce::Timer
@@ -29,6 +31,7 @@ public:
     void resized() override;
 
     float getReelAngleForTest() const { return reelAngleL; }
+    bool isStandaloneModeForTest() const { return standaloneMode; }
     int getTimerCallCountForTest() const { return timerCallCount; }
     int timerCallCount = 0;
 
@@ -47,8 +50,10 @@ private:
 
     juce::TextButton bypassButton { "BYPASS" };
     juce::TextButton speedButtons[2];
-    // Transport STATE DISPLAY (not controls — mouse clicks disabled).
+    // Transport row: state display in a host (mouse clicks disabled);
+    // in the standalone, PLAY/STOP are live controls (see constructor).
     juce::TextButton transportButtons[5];
+    bool standaloneMode = false;
     juce::Label counterLabel;
 
     juce::ComboBox characterBox, textureBox;
