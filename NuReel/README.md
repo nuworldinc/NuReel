@@ -1,4 +1,4 @@
-# NuReel v1.0.0 — Phase 1 build (Victor, code)
+# NuReel v1.0.1 — Phase 1 build (Victor, code)
 
 2-inch reel-to-reel tape character for vocals. "NuReel by Nu Legacy",
 NuWorld Inc. VST3 + Standalone (AU on macOS). AAX comes later through the
@@ -39,10 +39,12 @@ AudioPlayHead; the buttons take no clicks and never drive the DAW. PLAY
 lights and **the reels actually rotate** while the host plays (30 ips turns
 them twice as fast); STOP lights and the reels halt when it stops; REC
 lights only when the host reports the track record-armed. In the
-standalone, "playing" = the audio device is running blocks through the
-plugin. Honest limits: VST3 hosts report play/stop/record reliably, but
+standalone there is no host transport, so PLAY/STOP are real controls
+driving an internal transport (v1.0.1 — in v1.0.0 the standalone's PLAY
+could never engage and the reels never turned outside a DAW); the
+counter then accumulates from the audio clock while playing. Honest limits: VST3 hosts report play/stop/record reliably, but
 REW/F.FWD scrub states and a true tape counter are NOT exposed by the
-AudioPlayHead API — REW/F.FWD therefore never light in v1.0.0, and the
+AudioPlayHead API — REW/F.FWD therefore never light in v1, and the
 counter shows the host's playhead time when the host provides it, else
 time accumulated while playing.
 
@@ -52,7 +54,7 @@ spokes and hubs are redrawn over the art's reel centres at the live
 rotation angle, and the bottom strip is rebuilt as real black-and-gold
 controls (including the HISS knob the art lacked) over the art's strip.
 Header "NuReel / by Nu Legacy", footer chain
-"NuMic > NuVox > NuReel > NuShine", version footer "NuReel v1.0.0 • by Nu
+"NuMic > NuVox > NuReel > NuShine", version footer "NuReel v1.0.1 • by Nu
 Legacy". No third-party names anywhere.
 
 ## Bench verification

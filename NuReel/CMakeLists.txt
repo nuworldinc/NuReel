@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(NuReel VERSION 1.0.0 LANGUAGES C CXX)
+project(NuReel VERSION 1.0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -25,7 +25,7 @@ endif()
 
 juce_add_plugin(NuReel
     ${NUREEL_VST3_MANIFEST_ARG}
-    VERSION 1.0.0
+    VERSION 1.0.1
     COMPANY_NAME "NuWorld Inc"
     COMPANY_WEBSITE ""
     PLUGIN_MANUFACTURER_CODE NuWo
